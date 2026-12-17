@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "发布标签，例如 v1.0.0-alpha.1（必须不存在同名 Release）"
+        description: "发布标签，例如 v1.0.0-alpha.2（必须不存在同名 Release）"
         required: true
         type: string
       confirm:
@@ -93,7 +93,20 @@ jobs:
         with:
           workspaces: ". -> target"
       - run: npm ci
-      - run: npm run tauri build
+      - name: 构建带更新签名的安装包
+        shell: pwsh
+        env:
+          YUAI_UPDATE_PUBLIC_KEY: ${{ vars.YUAI_UPDATE_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if (!$env:YUAI_UPDATE_PUBLIC_KEY -or !$env:TAURI_SIGNING_PRIVATE_KEY -or !$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { throw "请先按 UPDATE.md 配置更新签名" }
+          $env:YUAI_UPDATE_PUBLIC_KEY = $env:YUAI_UPDATE_PUBLIC_KEY.Trim()
+          @{bundle=@{createUpdaterArtifacts=$true};plugins=@{updater=@{pubkey=$env:YUAI_UPDATE_PUBLIC_KEY}}} | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8NoBOM src-tauri/update-build.json
+          npm run tauri build -- --config "$PWD/src-tauri/update-build.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/update-manifest.mjs
       - name: 生成校验和
         shell: pwsh
         run: |
@@ -114,10 +127,8 @@ jobs:
         run: |
           $tag = $env:INPUT_TAG
           $sha = "${{ needs.verify.outputs.sha }}"
-          $assets = @("target/release/bundle/nsis/SHA256SUMS.txt") + (Get-ChildItem -Path "target/release/bundle/nsis" -Filter "*.exe" | ForEach-Object { $_.FullName })
-          $prerelease = if ($tag -match '-') { "--prerelease" } else { "" }
-          if ($prerelease) {
-            gh release create $tag @assets --target $sha --title "YuAI $tag" --notes "详见仓库中的 CHANGELOG.md 与 TEST-REPORT.md。安装包未进行代码签名。" --prerelease
-          } else {
-            gh release create $tag @assets --target $sha --title "YuAI $tag" --notes "详见仓库中的 CHANGELOG.md 与 TEST-REPORT.md。安装包未进行代码签名。"
-          }
+          $dir = "target/release/bundle/nsis"
+          $assets = @("$dir/SHA256SUMS.txt", "$dir/YuAI-x64-setup.exe", "$dir/YuAI-x64-setup.exe.sig", "$dir/latest.json")
+          $options = @("--target", $sha, "--title", "YuAI $tag", "--notes-file", "RELEASE.md")
+          if ($tag -match '-') { $options += "--prerelease" }
+          gh release create $tag @assets @options
