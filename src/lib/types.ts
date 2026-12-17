@@ -201,6 +201,8 @@ export interface ChatMessage {
 }
 
 export interface SendInput {
+  image?: string
+  thinking?: boolean
   conversation_id: string
   text?: string | null
   provider_id?: string | null

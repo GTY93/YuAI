@@ -44,6 +44,10 @@ impl Preset {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct ProviderCaps {
+    #[serde(skip)]
+    pub vision_input: Option<String>,
+    #[serde(skip)]
+    pub thinking: Option<bool>,
     pub stream: bool,
     pub stream_usage: bool,
     pub reasoning: bool,
@@ -63,6 +67,8 @@ impl Default for ProviderCaps {
             max_tokens: false,
             temperature_value: None,
             max_tokens_value: None,
+            vision_input: None,
+            thinking: None,
         }
     }
 }
@@ -78,6 +84,8 @@ impl ProviderCaps {
                 max_tokens: true,
                 temperature_value: None,
                 max_tokens_value: None,
+                vision_input: None,
+                thinking: None,
             },
             Preset::Openai => Self {
                 stream: true,
@@ -87,6 +95,8 @@ impl ProviderCaps {
                 max_tokens: true,
                 temperature_value: None,
                 max_tokens_value: None,
+                vision_input: None,
+                thinking: None,
             },
             // 自定义兼容接口默认只发送最通用的参数
             Preset::Custom => Self {
@@ -97,6 +107,8 @@ impl ProviderCaps {
                 max_tokens: false,
                 temperature_value: None,
                 max_tokens_value: None,
+                vision_input: None,
+                thinking: None,
             },
         }
     }
@@ -451,6 +463,8 @@ pub struct ChatMessage {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SendInput {
+    pub image: Option<String>,
+    pub thinking: Option<bool>,
     pub conversation_id: String,
     #[serde(default)]
     pub text: Option<String>,

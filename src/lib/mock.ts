@@ -38,7 +38,7 @@ function version(partial: Partial<MessageVersion> & { id: string; message_id: st
     content: '',
     reasoning: null,
     status: 'complete',
-    model_id: 'deepseek-chat',
+    model_id: 'deepseek-flash',
     provider_id: 'p-deepseek',
     provider_name: 'DeepSeek',
     prompt_tokens: null,
@@ -174,8 +174,8 @@ function seed(): {
       name: 'DeepSeek',
       preset: 'deepseek',
       base_url: 'https://api.deepseek.com',
-      model_id: 'deepseek-chat',
-      models: ['deepseek-chat', 'deepseek-reasoner'],
+      model_id: 'deepseek-flash',
+      models: ['deepseek-flash', 'deepseek-v4-pro'],
       caps: capsFor('deepseek'),
       key_configured: true,
       key_masked: 'sk-••••••3f9a',
@@ -209,13 +209,13 @@ function seed(): {
   ]
 
   const conversations: Conversation[] = [
-    { id: 'c-1', title: '检查 YuNote 运行状态', pinned: true, provider_id: 'p-deepseek', model_id: 'deepseek-chat', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(120), updated_at: minutesAgo(12) },
-    { id: 'c-2', title: '宇见博客选题', pinned: true, provider_id: 'p-deepseek', model_id: 'deepseek-reasoner', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(400), updated_at: minutesAgo(180) },
+    { id: 'c-1', title: '检查 YuNote 运行状态', pinned: true, provider_id: 'p-deepseek', model_id: 'deepseek-flash', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(120), updated_at: minutesAgo(12) },
+    { id: 'c-2', title: '宇见博客选题', pinned: true, provider_id: 'p-deepseek', model_id: 'deepseek-v4-pro', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(400), updated_at: minutesAgo(180) },
     { id: 'c-3', title: '润色英文邮件', pinned: false, provider_id: 'p-gateway', model_id: 'qwen3-32b', system_prompt: '你是严谨的商务英语编辑，保持原意、语气专业。', draft: '', message_count: 2, created_at: minutesAgo(60 * 26), updated_at: minutesAgo(60 * 25) },
-    { id: 'c-4', title: '整理订阅到期时间', pinned: false, provider_id: 'p-deepseek', model_id: 'deepseek-chat', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(60 * 50), updated_at: minutesAgo(60 * 49) },
-    { id: 'c-5', title: '周报提纲', pinned: false, provider_id: 'p-deepseek', model_id: 'deepseek-chat', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(60 * 24 * 5), updated_at: minutesAgo(60 * 24 * 5) },
+    { id: 'c-4', title: '整理订阅到期时间', pinned: false, provider_id: 'p-deepseek', model_id: 'deepseek-flash', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(60 * 50), updated_at: minutesAgo(60 * 49) },
+    { id: 'c-5', title: '周报提纲', pinned: false, provider_id: 'p-deepseek', model_id: 'deepseek-flash', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(60 * 24 * 5), updated_at: minutesAgo(60 * 24 * 5) },
     { id: 'c-6', title: 'PostgreSQL 索引选择', pinned: false, provider_id: 'p-gateway', model_id: 'qwen3-32b', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(60 * 24 * 12), updated_at: minutesAgo(60 * 24 * 12) },
-    { id: 'c-7', title: '流式请求的重试与超时', pinned: false, provider_id: 'p-deepseek', model_id: 'deepseek-chat', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(60 * 30), updated_at: minutesAgo(60 * 29) },
+    { id: 'c-7', title: '流式请求的重试与超时', pinned: false, provider_id: 'p-deepseek', model_id: 'deepseek-flash', system_prompt: '', draft: '', message_count: 2, created_at: minutesAgo(60 * 30), updated_at: minutesAgo(60 * 29) },
   ]
 
   const messages: Record<string, Message[]> = {
@@ -275,7 +275,7 @@ function seed(): {
             seq: 1,
             content: '1. 把桌面客户端的密钥交给系统凭据管理器\n2. 流式响应的取消与断线恢复\n3. 本地 SQLite 的备份与恢复\n4. 中文输入法下的回车键陷阱\n5. 小团队怎么做 UI 走查\n6. 从零搭建可复现的 Windows 构建流水线',
             reasoning: '先列宽泛方向，再收敛到工程实践。',
-            model_id: 'deepseek-reasoner',
+            model_id: 'deepseek-v4-pro',
             prompt_tokens: 96,
             completion_tokens: 120,
             total_tokens: 216,
@@ -308,7 +308,7 @@ function seed(): {
 
 > 估算阅读时长：$t \\approx \\frac{L}{400}$ 分钟（$L$ 为正文字数）。`,
             reasoning: '用户要的是工程实践而不是趋势综述，所以先按「可复现、可验证」的标准筛掉泛泛的题目，再补齐每篇的核心看点和写作顺序。',
-            model_id: 'deepseek-reasoner',
+            model_id: 'deepseek-v4-pro',
             prompt_tokens: 420,
             completion_tokens: 380,
             total_tokens: 800,
@@ -468,7 +468,7 @@ function seed(): {
             message_id: 'm-7a',
             seq: 1,
             content: LONG_CODE_ANSWER,
-            model_id: 'deepseek-chat',
+            model_id: 'deepseek-flash',
             provider_id: 'p-deepseek',
             provider_name: 'DeepSeek',
             prompt_tokens: 210,
@@ -486,8 +486,8 @@ function seed(): {
   }
 
   const prices: ModelPrice[] = [
-    { provider_id: 'p-deepseek', model_id: 'deepseek-chat', input_per_million: 2, output_per_million: 8, currency: 'CNY', updated_at: minutesAgo(60 * 24 * 2) },
-    { provider_id: 'p-deepseek', model_id: 'deepseek-reasoner', input_per_million: 4, output_per_million: 16, currency: 'CNY', updated_at: minutesAgo(60 * 24 * 2) },
+    { provider_id: 'p-deepseek', model_id: 'deepseek-flash', input_per_million: 2, output_per_million: 8, currency: 'CNY', updated_at: minutesAgo(60 * 24 * 2) },
+    { provider_id: 'p-deepseek', model_id: 'deepseek-v4-pro', input_per_million: 4, output_per_million: 16, currency: 'CNY', updated_at: minutesAgo(60 * 24 * 2) },
   ]
 
   const settings: AppSettings = {
@@ -497,7 +497,7 @@ function seed(): {
     show_reasoning: true,
     load_remote_images: false,
     update_endpoint: 'https://api.github.com/repos/GTY93/YuAI/releases',
-    last_model: { provider_id: 'p-deepseek', model_id: 'deepseek-chat' },
+    last_model: { provider_id: 'p-deepseek', model_id: 'deepseek-flash' },
   }
 
   const network: NetworkSettings = { mode: 'direct', host: '', port: 7890, username: '', has_password: false }
@@ -756,7 +756,7 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
   switch (command) {
     case 'bootstrap': {
       const bootstrap: Bootstrap = {
-        version: '1.0.0-alpha.2',
+        version: '1.0.0-alpha.3',
         settings: db.settings,
         network: db.network,
         providers: db.providers,
@@ -874,7 +874,7 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
     case 'refresh_models': {
       const provider = db.providers.find((p) => p.id === args.id)
       if (!provider) fail('config', '找不到该服务商。')
-      provider.models = provider.preset === 'deepseek' ? ['deepseek-chat', 'deepseek-reasoner'] : [provider.model_id, 'qwen3-32b', 'glm-4.5']
+      provider.models = provider.preset === 'deepseek' ? ['deepseek-flash', 'deepseek-v4-pro'] : [provider.model_id, 'qwen3-32b', 'glm-4.5']
       return provider.models
     }
     case 'test_connection': {
@@ -1039,8 +1039,8 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
     case 'find_release': return null
     case 'check_update':
       return {
-        current: '1.0.0-alpha.2',
-        latest: '1.0.0-alpha.2',
+        current: '1.0.0-alpha.3',
+        latest: '1.0.0-alpha.3',
         has_update: false,
         url: null,
         notes: null,

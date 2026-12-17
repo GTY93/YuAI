@@ -34,6 +34,23 @@ pub fn build_chat_body(
     let mut body = Map::new();
     body.insert("model".into(), json!(model));
     body.insert("messages".into(), json!(messages));
+    if let Some(enabled) = caps.thinking {
+        body.insert(
+            "thinking".into(),
+            json!({"type":if enabled {"enabled"}else{"disabled"}}),
+        );
+    }
+    if let (Some(image), Some(last)) = (&caps.vision_input, messages.last()) {
+        if last.role == "user" {
+            if let Some(item) = body
+                .get_mut("messages")
+                .and_then(Value::as_array_mut)
+                .and_then(|items| items.last_mut())
+            {
+                item["content"] = json!([{"type":"text","text":last.content},{"type":"image_url","image_url":{"url":image}}]);
+            }
+        }
+    }
     body.insert("stream".into(), json!(stream));
     if stream && caps.stream_usage {
         body.insert("stream_options".into(), json!({ "include_usage": true }));
@@ -455,6 +472,25 @@ mod tests {
         ProviderCaps::for_preset(&preset)
     }
 
+    #[test]
+    fn multimodal_request() {
+        let mut c = caps(Preset::Deepseek);
+        c.thinking = Some(false);
+        c.vision_input = Some("data:image/png;base64,AAAA".to_string());
+        for stream in [true, false] {
+            let b = build_chat_body(
+                "deepseek-flash",
+                &[ChatMessage {
+                    role: "user".into(),
+                    content: "test".into(),
+                }],
+                &c,
+                stream,
+            );
+            assert_eq!(b["thinking"]["type"], "disabled");
+            assert_eq!(b["messages"][0]["content"][1]["type"], "image_url");
+        }
+    }
     #[test]
     fn body_omits_unsupported_parameters() {
         let mut custom = caps(Preset::Custom);

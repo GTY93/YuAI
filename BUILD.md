@@ -83,13 +83,13 @@ npm run tauri build
 
 ```
 target/release/yuai.exe
-target/release/bundle/nsis/YuAI_1.0.0-alpha.2_x64-setup.exe
+target/release/bundle/nsis/YuAI_1.0.0-alpha.3_x64-setup.exe
 ```
 
 生成校验和（PowerShell）：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 target/release/bundle/nsis/YuAI_1.0.0-alpha.2_x64-setup.exe
+Get-FileHash -Algorithm SHA256 target/release/bundle/nsis/YuAI_1.0.0-alpha.3_x64-setup.exe
 ```
 
 ### NSIS 配置摘要（`src-tauri/tauri.conf.json`）
@@ -165,7 +165,7 @@ CI 不需要任何仓库密钥（Secrets）或真实 API Key。
 
 **只在人工手动触发（workflow_dispatch）时运行**，不会在任何 push 时自动发布：
 
-1. 必须输入与版本一致的标签（如 `v1.0.0-alpha.2`）并输入 `PUBLISH` 确认；
+1. 必须输入与版本一致的标签（如 `v1.0.0-alpha.3`）并输入 `PUBLISH` 确认；
 2. 校验当前提交存在已成功的 `CI` 运行记录，否则拒绝发布；
 3. 校验同名 Release 与同名标签均不存在，**不会覆盖已有发布**；
 4. 在 `windows-latest` 上重新构建安装包，生成 `SHA256SUMS.txt`，创建 Release 并附加安装包。

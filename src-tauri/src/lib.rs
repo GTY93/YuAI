@@ -50,6 +50,7 @@ pub fn run() {
             commands::backup_database,
             commands::restore_database,
             commands::clear_all_data,
+            commands::web_search,
             updates::find_release,
         ])
         .run(tauri::generate_context!())

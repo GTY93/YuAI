@@ -23,7 +23,41 @@ import {
 const query = ref('')
 const searchInput = ref<HTMLInputElement | null>(null)
 
+import { askPrompt } from '@/stores/app'
+const labels=ref<Record<string,string>>(JSON.parse(localStorage.getItem('chat.labels')||'{}'))
+const starred=ref<string[]>(JSON.parse(localStorage.getItem('chat.stars')||'[]'))
+const view=ref('')
+const groups=computed(()=>[...new Set(Object.values(labels.value))].filter(Boolean))
+function saveTags(){
+  localStorage.setItem('chat.labels',JSON.stringify(labels.value))
+  localStorage.setItem('chat.stars',JSON.stringify(starred.value))
+  if(view.value.startsWith('g:')&&!groups.value.includes(view.value.slice(2)))view.value=''
+}
+function star(id:string){
+  starred.value=starred.value.includes(id)?starred.value.filter(x=>x!==id):[...starred.value,id]
+  saveTags()
+}
+async function group(id:string){
+  const name=await askPrompt({title:'移动到分组',label:'输入分组名，留空移出',value:labels.value[id]||''})
+  if(name===null)return
+  if(name.trim()) labels.value[id]=name.trim().slice(0,30)
+  else delete labels.value[id]
+  saveTags()
+}
+function removeLabel(event:Event){
+  const id=(event as CustomEvent<string>).detail
+  delete labels.value[id]
+  starred.value=starred.value.filter(x=>x!==id)
+  saveTags()
+}
+function reset(){view.value='';labels.value={};starred.value=[]}
+onMounted(()=>{window.addEventListener('yuai:remove-label',removeLabel);window.addEventListener('yuai:reset-extras',reset)})
+onBeforeUnmount(()=>{window.removeEventListener('yuai:remove-label',removeLabel);window.removeEventListener('yuai:reset-extras',reset)})
 const sections = computed(() => {
+  if(view.value){
+    const items=(state.searchResults??state.conversations).filter(c=>view.value==='star'?starred.value.includes(c.id):labels.value[c.id]===view.value.slice(2))
+    return [{label:'已筛选 · '+items.length,items}]
+  }
   if (state.searchResults !== null) {
     const label = state.searching ? '搜索中…' : `搜索结果 · ${state.searchResults.length}`
     return [{ label, items: state.searchResults }]
@@ -52,6 +86,8 @@ function isStreaming(id: string) {
 
 function menuItems(conversation: Conversation): MenuItem[] {
   return [
+    { label: starred.value.includes(conversation.id)?'取消收藏':'收藏对话',action:()=>star(conversation.id) },
+    { label: '移动到分组…',action:()=>void group(conversation.id) },
     { label: '重命名', action: () => void renameConversation(conversation.id, conversation.title) },
     { label: conversation.pinned ? '取消置顶' : '置顶对话', action: () => void togglePin(conversation) },
     { label: '系统提示词…', action: () => void editSystemPrompt(conversation) },
@@ -104,6 +140,10 @@ onBeforeUnmount(() => window.removeEventListener('yuai:focus-search', focusSearc
       <kbd v-else>Ctrl K</kbd>
     </label>
 
+    <select v-model="view" aria-label="对话分组" style="background:var(--surface);color:var(--text);padding:7px;border-radius:8px;margin:6px 12px">
+      <option value="">全部对话</option><option value="star">★ 我的收藏</option>
+      <option v-for="g in groups" :key="g" :value="'g:'+g">{{g}}</option>
+    </select>
     <nav class="list" aria-label="历史对话">
       <template v-for="section in sections" :key="section.label">
         <div class="group-label">{{ section.label }}</div>

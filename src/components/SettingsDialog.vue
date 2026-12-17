@@ -437,16 +437,15 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
               </section>
 
               <div class="info-box">
-                <strong>当前版本范围</strong>
+                <strong>对话与附件</strong>
                 <p>
-                  1.0.0-alpha.2 聚焦文字对话：支持 DeepSeek、OpenAI 预设与自定义 OpenAI Chat Completions 兼容接口，多轮上下文、流式与非流式回复、停止与重新生成、本地历史与用量统计。
-                  Claude / Gemini 原生接口、图片与文件、截图提问、划词翻译、WebDAV 与移动端客户端不在本版本范围内。
+                  支持粘贴截图和添加单张图片（需视觉模型）。图片仅发送一次，文本附件会写入草稿和对话。收藏、分组和模型星标保存在此设备，不随数据库备份。
                 </p>
               </div>
 
               <div class="info-box">
-                <strong>技术栈</strong>
-                <p>Tauri 2 · Vue 3 · TypeScript · Vite · Rust · SQLite。界面只加载本地资源，不启动本地 HTTP 服务。</p>
+                <strong>搜索与计费</strong>
+                <p>DeepSeek 官方搜索单独计费，搜索摘要先放入草稿。Flash 和 V4 Pro 未设置单价时按高峰期未命中缓存的价格估算，不含搜索费。实际费用以服务商账单为准。</p>
               </div>
             </div>
           </div>

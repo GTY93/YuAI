@@ -1,7 +1,7 @@
 {
   "name": "yuai",
   "private": true,
-  "version": "1.0.0-alpha.2",
+  "version": "1.0.0-alpha.3",
   "description": "YuAI · 宇见智能 — 本地优先的 Windows 桌面 AI 对话客户端",
   "type": "module",
   "scripts": {

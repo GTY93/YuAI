@@ -377,6 +377,7 @@ export async function deleteConversation(conversation: Conversation) {
   if (choice !== 'delete') return
   try {
     await invoke('delete_conversation', { id: conversation.id })
+    window.dispatchEvent(new CustomEvent('yuai:remove-label',{detail:conversation.id}))
     state.conversations = state.conversations.filter((c) => c.id !== conversation.id)
     delete state.messagesByConv[conversation.id]
     delete state.loaded[conversation.id]
@@ -571,7 +572,7 @@ function applySendOutcome(outcome: SendOutcome) {
   state.loaded[outcome.conversation.id] = true
 }
 
-export async function sendMessage(text?: string, options: { regenerateMessageId?: string } = {}) {
+export async function sendMessage(text?: string, options: { regenerateMessageId?: string; image?:string; thinking?:boolean } = {}) {
   if (state.generating) {
     toast('info', '正在生成中', '请先等待当前回复完成，或点击停止。')
     return
@@ -593,6 +594,7 @@ export async function sendMessage(text?: string, options: { regenerateMessageId?
     conversation = activeConversation.value ?? conversation
   }
   const input: SendInput = {
+    image: options.image, thinking: options.thinking,
     conversation_id: conversation.id,
     text: text ?? null,
     provider_id: selection.provider_id,
@@ -853,6 +855,8 @@ export async function clearAllData(removeCredentials: boolean) {
   if (choice !== 'clear') return
   try {
     await invoke('clear_all_data', { removeCredentials })
+    for (const key of ['chat.labels','chat.stars','chat.models']) localStorage.removeItem(key)
+    window.dispatchEvent(new Event('yuai:reset-extras'))
     state.activeId = null
     state.messagesByConv = {}
     state.loaded = {}

@@ -167,6 +167,7 @@ function costText(row: UsageRow): string {
                 <em v-if="summary.totals.unknown_cost">另有 {{ summary.totals.unknown_cost }} 次缺少用量或单价</em>
               </div>
             </div>
+            <p class="hint-line">DeepSeek Flash 与 V4 Pro 优先使用自定义价格，默认按高峰未命中缓存估算，不含联网搜索费。</p>
 
             <section class="block">
               <h3>按模型</h3>

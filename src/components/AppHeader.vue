@@ -33,11 +33,22 @@ const panel = ref<HTMLElement | null>(null)
 const position = ref({ top: 0, left: 0 })
 const refreshing = ref<string | null>(null)
 
+import { modelList } from '@/lib/chatExtras'
+const filter=ref('')
+const stars=ref<Record<string,string[]>>(JSON.parse(localStorage.getItem('chat.models')||'{}'))
+function mark(id:string,m:string){
+  const list=stars.value[id]??[]
+  stars.value[id]=list.includes(m)?list.filter(x=>x!==m):[...list,m]
+  localStorage.setItem('chat.models',JSON.stringify(stars.value))
+}
+function resetStars(){stars.value={};filter.value=''}
+onMounted(()=>window.addEventListener('yuai:reset-extras',resetStars))
+onBeforeUnmount(()=>window.removeEventListener('yuai:reset-extras',resetStars))
 const providerModels = computed(() =>
   state.providers.map((provider) => {
     const models = [...provider.models]
     if (provider.model_id && !models.includes(provider.model_id)) models.unshift(provider.model_id)
-    return { provider, models }
+    return { provider, models:modelList(models,provider.model_id,stars.value[provider.id]??[],filter.value) }
   }),
 )
 
@@ -213,6 +224,7 @@ onBeforeUnmount(() => {
               管理服务商
             </button>
           </div>
+          <input v-model="filter" class="input" placeholder="搜索模型 · 星标优先" aria-label="搜索模型" style="margin:6px 14px;width:calc(100% - 28px)">
           <div class="panel-body">
             <section v-for="entry in providerModels" :key="entry.provider.id" class="provider-block">
               <div class="provider-head">
@@ -241,6 +253,7 @@ onBeforeUnmount(() => {
                 :aria-selected="activeModel?.provider_id === entry.provider.id && activeModel?.model_id === model"
                 @click="choose(entry.provider.id, model)"
               >
+                <span title="切换星标" style="color:var(--accent);padding:4px" @click.stop="mark(entry.provider.id,model)">{{ stars[entry.provider.id]?.includes(model)?'★':'☆' }}</span>
                 <span class="model-row-name">{{ model }}</span>
                 <Check
                   v-if="activeModel?.provider_id === entry.provider.id && activeModel?.model_id === model"
