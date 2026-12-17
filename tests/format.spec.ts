@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   dayGroupOf,
   errorKindLabel,
@@ -80,9 +80,15 @@ describe('日期分组', () => {
       { ...base, id: 'b', title: '今天', updated_at: new Date(2026, 11, 18, 8).toISOString() },
       { ...base, id: 'c', title: '昨天', updated_at: new Date(2026, 11, 17, 8).toISOString() },
     ]
-    const groups = groupConversations(list)
-    expect(groups.map((g) => g.label)).toEqual(['今天', '昨天', '更早'])
-    expect(groups[0].items[0].id).toBe('b')
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(reference)
+      const groups = groupConversations(list)
+      expect(groups.map((g) => g.label)).toEqual(['今天', '昨天', '更早'])
+      expect(groups[0].items[0].id).toBe('b')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
