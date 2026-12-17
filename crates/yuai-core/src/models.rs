@@ -431,8 +431,7 @@ impl Default for AppSettings {
             streaming: true,
             show_reasoning: true,
             load_remote_images: false,
-            update_endpoint: "https://api.github.com/repos/YuAI-Yujian/YuAI/releases/latest"
-                .to_string(),
+            update_endpoint: "https://api.github.com/repos/GTY93/YuAI/releases".to_string(),
             last_model: None,
         }
     }
