@@ -1,0 +1,123 @@
+name: Release
+
+# 只允许人工触发：确认某个已经通过 CI 的提交后，才构建并发布安装包。
+# 不自动覆盖已有 Release，也不在任何 push 时自动发布。
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "发布标签，例如 v1.0.0-alpha.1（必须不存在同名 Release）"
+        required: true
+        type: string
+      confirm:
+        description: "输入 PUBLISH 以确认发布（仅发布当前 main 上通过 CI 的提交）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: 校验提交与 CI 状态
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          if [ "$INPUT_CONFIRM" != "PUBLISH" ]; then
+            echo "未输入 PUBLISH，已取消发布。" >&2
+            exit 1
+          fi
+          TAG="$INPUT_TAG"
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "标签格式不合法：$TAG" >&2
+            exit 1
+          fi
+          SHA="$(git rev-parse HEAD)"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          test "$GITHUB_REF" = refs/heads/main
+          test "$SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          python3 - "$TAG" <<'PYCODE'
+          import sys, json, tomllib
+          from pathlib import Path
+          versions = [json.loads(Path(p).read_text())["version"] for p in ("package.json","src-tauri/tauri.conf.json")]
+          versions.append(tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"])
+          if any(sys.argv[1] != "v"+v for v in versions):
+              sys.exit("标签与项目版本不一致")
+          PYCODE
+          # 必须存在针对该提交、且已成功的 CI 运行
+          RUNS="$(gh run list --repo "${{ github.repository }}" --workflow ci.yml --branch main --event push --commit "$SHA" --status success --json databaseId --jq 'length')"
+          if [ "$RUNS" -lt 1 ]; then
+            echo "提交 $SHA 尚未通过 CI，拒绝发布。" >&2
+            exit 1
+          fi
+          # 不允许覆盖已有 Release
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，发布不会覆盖已有版本。请提升版本号后重试。" >&2
+            exit 1
+          fi
+          if git ls-remote --tags --exit-code origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "标签 $TAG 已存在，拒绝复用。" >&2
+            exit 1
+          fi
+          echo "校验通过：$TAG -> $SHA"
+
+  publish:
+    name: Windows · 构建并发布
+    runs-on: windows-latest
+    needs: verify
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+      - run: npm ci
+      - run: npm run tauri build
+      - name: 生成校验和
+        shell: pwsh
+        run: |
+          $dir = "target/release/bundle/nsis"
+          $files = Get-ChildItem -Path $dir -Filter "*.exe"
+          if (-not $files) { throw "未找到 NSIS 安装包" }
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLower()
+            "$hash  $($f.Name)"
+          }
+          $lines | Set-Content -Encoding ascii "$dir/SHA256SUMS.txt"
+          $lines
+      - name: 创建 Release 并附加安装包（不覆盖）
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $tag = $env:INPUT_TAG
+          $sha = "${{ needs.verify.outputs.sha }}"
+          $assets = @("target/release/bundle/nsis/SHA256SUMS.txt") + (Get-ChildItem -Path "target/release/bundle/nsis" -Filter "*.exe" | ForEach-Object { $_.FullName })
+          $prerelease = if ($tag -match '-') { "--prerelease" } else { "" }
+          if ($prerelease) {
+            gh release create $tag @assets --target $sha --title "YuAI $tag" --notes "详见仓库中的 CHANGELOG.md 与 TEST-REPORT.md。安装包未进行代码签名。" --prerelease
+          } else {
+            gh release create $tag @assets --target $sha --title "YuAI $tag" --notes "详见仓库中的 CHANGELOG.md 与 TEST-REPORT.md。安装包未进行代码签名。"
+          }
