@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { checkUpdate } from '@/stores/updater'
 import { nextTick, onBeforeUnmount, onMounted } from 'vue'
 import AppHeader from '@/components/AppHeader.vue'
 import AppSidebar from '@/components/AppSidebar.vue'
@@ -44,7 +43,7 @@ function onKeydown(event: KeyboardEvent) {
 
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
-  void bootstrap().then(() => checkUpdate(true))
+  void bootstrap()
 })
 
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))

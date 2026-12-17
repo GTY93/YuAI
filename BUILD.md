@@ -1,4 +1,4 @@
-> 发布签名和在线更新以 [UPDATE.md](UPDATE.md) 为准。
+> 手动更新与发布见 [UPDATE.md](UPDATE.md)。
 
 # YuAI 构建与开发说明
 

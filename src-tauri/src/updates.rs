@@ -2,9 +2,8 @@ use crate::state::{read_proxy, AppState};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
-use tauri::{ipc::Channel, AppHandle, State};
-use tauri_plugin_updater::UpdaterExt;
-use yuai_core::{proxy::explicit_proxy, VERSION};
+use tauri::State;
+use yuai_core::VERSION;
 
 #[derive(Deserialize)]
 struct Release {
@@ -17,16 +16,12 @@ struct Release {
 pub struct Offer {
     version: String,
     notes: String,
-    signed_client: bool,
 }
 
 fn candidate(r: &Release, preview: bool) -> Option<Version> {
     let v = Version::parse(r.tag_name.strip_prefix('v')?).ok()?;
     (!r.draft && v.build.is_empty() && (preview || (!r.prerelease && v.pre.is_empty())))
         .then_some(v)
-}
-fn key() -> &'static str {
-    option_env!("YUAI_UPDATE_PUBLIC_KEY").unwrap_or("").trim()
 }
 #[tauri::command]
 pub async fn find_release(
@@ -62,79 +57,7 @@ pub async fn find_release(
         .map(|(v, r)| Offer {
             version: v.to_string(),
             notes: r.body.unwrap_or_default().chars().take(1500).collect(),
-            signed_client: !key().is_empty(),
         }))
-}
-#[tauri::command]
-pub async fn install_release(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-    version: String,
-    progress: Channel<(u64, Option<u64>)>,
-) -> Result<(), String> {
-    static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _guard = BUSY.try_lock().map_err(|_| "更新正在进行")?;
-    if key().is_empty() {
-        return Err("当前构建未配置更新公钥，请使用 Release 安装包".into());
-    }
-    let v = Version::parse(&version).map_err(|_| "版本号无效")?;
-    if !v.build.is_empty() || v <= Version::parse(VERSION).map_err(|_| "本机版本异常")? {
-        return Err("拒绝重复安装或降级".into());
-    }
-    let proxy = {
-        let store = state.lock_store().map_err(|_| "无法读取设置")?;
-        let cfg = read_proxy(&store, state.creds.as_ref()).map_err(|_| "无法读取代理")?;
-        explicit_proxy(&cfg).map_err(|_| "代理配置异常")?
-    };
-    let root = format!("https://github.com/GTY93/YuAI/releases/download/v{v}/");
-    let endpoint = format!("{root}latest.json")
-        .parse()
-        .map_err(|_| "更新地址无效")?;
-    let updater = app
-        .updater_builder()
-        .pubkey(key())
-        .endpoints(vec![endpoint])
-        .map_err(|_| "更新地址异常")?
-        .timeout(Duration::from_secs(300))
-        .configure_client(move |builder| {
-            let builder = builder.no_proxy().https_only(true);
-            match proxy.clone() {
-                Some(p) => builder.proxy(p),
-                None => builder,
-            }
-        })
-        .build()
-        .map_err(|_| "更新组件初始化失败")?;
-    let update = updater
-        .check()
-        .await
-        .map_err(|_| "无法读取签名清单，请确认版本已完整发布")?
-        .ok_or("未发现可用更新")?;
-    if update.version != version
-        || update.download_url.as_str() != format!("{root}YuAI-x64-setup.exe")
-    {
-        return Err("版本或安装包地址不匹配".into());
-    }
-    let mut done = 0;
-    let bytes = update
-        .download(
-            |n, total| {
-                done += n as u64;
-                let _ = progress.send((done, total));
-            },
-            || {},
-        )
-        .await
-        .map_err(|_| "下载或签名验证失败，已停止安装")?;
-    if !state
-        .active
-        .lock()
-        .map_err(|_| "无法检查对话状态")?
-        .is_empty()
-    {
-        return Err("请等待对话完成后重试".into());
-    }
-    update.install(bytes).map_err(|_| "无法启动安装器".into())
 }
 #[cfg(test)]
 mod tests {

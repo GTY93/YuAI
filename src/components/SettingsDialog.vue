@@ -19,7 +19,7 @@ import {
 } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ProviderPane from '@/components/ProviderPane.vue'
-import { updater as u, checkUpdate, skipUpdate, preference, installUpdate } from '@/stores/updater'
+import { updater as u, checkUpdate, setPreview, openRelease } from '@/stores/updater'
 import { formatBytes, formatNumber } from '@/lib/format'
 import type { ProxyMode, ThemeMode } from '@/lib/types'
 import {
@@ -422,19 +422,15 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
 
               <section class="info-box">
                 <strong>软件更新</strong>
-                <p>从 GitHub 读取版本信息。仅在你确认后下载安装。</p>
+                <p>仅在手动检查时查询 GitHub。发现新版本后可前往发布页下载。</p>
                 <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:12px">
-                  <label><input type="checkbox" :checked="u.auto" @change="preference('auto',!u.auto)"> 启动时检查</label>
-                  <label><input type="checkbox" :checked="u.preview" :disabled="u.busy" @change="preference('preview',!u.preview)"> 同时接收测试版</label>
+                  <label><input type="checkbox" :checked="u.preview" :disabled="u.busy" @change="setPreview(!u.preview)"> 同时接收测试版</label>
                   <button class="btn" :disabled="u.busy" @click="checkUpdate()">{{ u.busy ? '处理中…' : '检查更新' }}</button>
                 </div>
                 <div v-if="u.offer" style="margin-top:14px">
                   <strong>新版本 {{ u.offer.version }}</strong>
                   <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ u.offer.notes }}</p>
-                  <p v-if="!u.offer.signed_client">此构建没有更新公钥，请手动安装 GitHub Release 版本。</p>
-                  <p v-if="state.generating">请等待对话结束后再安装。</p>
-                  <button v-if="u.offer.signed_client" class="btn primary" :disabled="u.busy || !!state.generating" @click="installUpdate">下载并安装</button>
-                  <button class="btn" :disabled="u.busy" @click="skipUpdate">跳过此版</button>
+                  <button class="btn primary" @click="openRelease">前往 GitHub 下载</button>
                 </div>
                 <p role="status">{{ u.message }}</p>
                 <div v-if="u.error" role="alert" class="update-result error">{{ u.error }}</div>

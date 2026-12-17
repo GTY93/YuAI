@@ -45,7 +45,7 @@ impl ProxyConfig {
     }
 }
 
-pub fn explicit_proxy(cfg: &ProxyConfig) -> Result<Option<reqwest::Proxy>, AppError> {
+fn explicit_proxy(cfg: &ProxyConfig) -> Result<Option<reqwest::Proxy>, AppError> {
     let build = |scheme: &str| -> Result<reqwest::Proxy, AppError> {
         if cfg.host.is_empty() {
             return Err(AppError::config(
