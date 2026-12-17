@@ -66,7 +66,7 @@ const defaultSettings = (): AppSettings => ({
   streaming: true,
   show_reasoning: true,
   load_remote_images: false,
-  update_endpoint: 'https://api.github.com/repos/YuAI-Yujian/YuAI/releases/latest',
+  update_endpoint: 'https://api.github.com/repos/GTY93/YuAI/releases',
   last_model: null,
 })
 

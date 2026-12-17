@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "YuAI",
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0-alpha.2",
   "identifier": "ai.yujian.yuai",
+  "plugins": {"updater":{"pubkey":"","windows":{"installMode":"passive"}}},
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",

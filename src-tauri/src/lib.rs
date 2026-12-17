@@ -1,6 +1,7 @@
 mod commands;
 mod generation;
 mod state;
+mod updates;
 
 use state::AppState;
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use yuai_core::db::Store;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -49,7 +51,8 @@ pub fn run() {
             commands::backup_database,
             commands::restore_database,
             commands::clear_all_data,
-            commands::check_update,
+            updates::find_release,
+            updates::install_release,
         ])
         .run(tauri::generate_context!())
         .expect("YuAI 启动失败");

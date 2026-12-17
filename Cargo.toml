@@ -3,6 +3,6 @@ members = ["crates/yuai-core", "src-tauri"]
 resolver = "2"
 
 [workspace.package]
-version = "1.0.0-alpha.1"
+version = "1.0.0-alpha.2"
 edition = "2021"
 license = "MIT"

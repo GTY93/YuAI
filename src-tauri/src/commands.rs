@@ -6,13 +6,12 @@ use crate::state::{
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tauri::{AppHandle, State};
 use tokio_util::sync::CancellationToken;
-use url::Url;
 use yuai_core::credentials::{provider_credential_id, PROXY_CREDENTIAL_ID};
 use yuai_core::db::now_iso;
-use yuai_core::endpoint::{host_changed, is_loopback_host, normalize_base_url, resolve};
+use yuai_core::endpoint::{host_changed, normalize_base_url, resolve};
 use yuai_core::error::{AppError, ErrorKind};
 use yuai_core::gateway;
 use yuai_core::models::*;
@@ -1099,126 +1098,9 @@ pub fn clear_all_data(
     Ok(())
 }
 
-// -------------------------------------------------------------------- updates
-
-fn version_parts(version: &str) -> (Vec<u64>, bool) {
-    let trimmed = version.trim().trim_start_matches(['v', 'V']);
-    let without_build = trimmed.split('+').next().unwrap_or(trimmed);
-    let (core, _pre) = match without_build.split_once('-') {
-        Some((core, pre)) => (core, Some(pre)),
-        None => (without_build, None),
-    };
-    let numbers = core
-        .split('.')
-        .map(|part| part.parse::<u64>().unwrap_or(0))
-        .collect::<Vec<_>>();
-    let has_pre = without_build.contains('-');
-    (numbers, has_pre)
-}
-
-fn is_newer(latest: &str, current: &str) -> bool {
-    let (latest_core, latest_pre) = version_parts(latest);
-    let (current_core, current_pre) = version_parts(current);
-    let max_len = latest_core.len().max(current_core.len());
-    for index in 0..max_len {
-        let a = latest_core.get(index).copied().unwrap_or(0);
-        let b = current_core.get(index).copied().unwrap_or(0);
-        if a != b {
-            return a > b;
-        }
-    }
-    current_pre && !latest_pre
-}
-
-#[tauri::command]
-pub async fn check_update(state: State<'_, Arc<AppState>>) -> Result<UpdateInfo, AppError> {
-    let state = state.inner().clone();
-    let (endpoint_text, proxy) = {
-        let store = state.lock_store()?;
-        (
-            read_settings(&store)?.update_endpoint,
-            read_proxy(&store, state.creds.as_ref())?,
-        )
-    };
-    let url = Url::parse(&endpoint_text).map_err(|_| {
-        AppError::config(
-            "更新检查地址无效。",
-            "请在「设置 → 关于」中检查更新地址配置。",
-        )
-    })?;
-    let host = url.host_str().unwrap_or("").to_string();
-    if url.scheme() != "https" && !(url.scheme() == "http" && is_loopback_host(&host)) {
-        return Err(AppError::config(
-            "更新检查仅支持 HTTPS 地址。",
-            "请使用 https:// 开头的更新地址。",
-        ));
-    }
-    let client = state.client_for(&proxy, &host_of(&url))?;
-    let response = client
-        .get(url)
-        .header("Accept", "application/json")
-        .timeout(Duration::from_secs(15))
-        .send()
-        .await
-        .map_err(|err| {
-            AppError::new(ErrorKind::Network, format!("无法连接更新服务：{err}"))
-                .hint("请检查网络或代理设置后重试；不影响正常使用。")
-        })?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(AppError::new(
-            ErrorKind::Network,
-            format!("检查更新失败（HTTP {}）。", status.as_u16()),
-        )
-        .hint("请稍后重试；YuAI 不会自动下载或安装更新。"));
-    }
-    let value: serde_json::Value = response.json().await.map_err(|_| {
-        AppError::new(ErrorKind::Server, "更新服务返回了无法解析的内容。").hint("请稍后重试。")
-    })?;
-    let latest_raw = value
-        .get("tag_name")
-        .or_else(|| value.get("version"))
-        .or_else(|| value.get("name"))
-        .and_then(|item| item.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let latest = latest_raw.trim_start_matches(['v', 'V']).to_string();
-    if latest.is_empty() {
-        return Err(AppError::new(ErrorKind::Server, "更新服务没有返回版本号。")
-            .hint("请确认更新地址指向可用的发布信息；YuAI 不会自动下载更新。"));
-    }
-    Ok(UpdateInfo {
-        current: VERSION.to_string(),
-        latest: latest.clone(),
-        has_update: is_newer(&latest, VERSION),
-        url: value
-            .get("html_url")
-            .or_else(|| value.get("url"))
-            .and_then(|item| item.as_str())
-            .map(str::to_string),
-        notes: value
-            .get("body")
-            .or_else(|| value.get("notes"))
-            .and_then(|item| item.as_str())
-            .map(|text| text.chars().take(600).collect()),
-        checked_at: now_iso(),
-        signature_status: SIGNATURE_STATUS.to_string(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn compares_versions() {
-        assert!(is_newer("1.0.0", "1.0.0-alpha.1"));
-        assert!(is_newer("1.1.0", "1.0.0"));
-        assert!(!is_newer("1.0.0-alpha.1", "1.0.0-alpha.1"));
-        assert!(!is_newer("0.9.9", "1.0.0"));
-        assert!(is_newer("v1.2.3", "1.0.0"));
-    }
 
     #[test]
     fn derives_short_title_from_first_line() {

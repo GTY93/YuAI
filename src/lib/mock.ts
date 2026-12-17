@@ -496,7 +496,7 @@ function seed(): {
     streaming: true,
     show_reasoning: true,
     load_remote_images: false,
-    update_endpoint: 'https://api.github.com/repos/YuAI-Yujian/YuAI/releases/latest',
+    update_endpoint: 'https://api.github.com/repos/GTY93/YuAI/releases',
     last_model: { provider_id: 'p-deepseek', model_id: 'deepseek-chat' },
   }
 
@@ -756,7 +756,7 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
   switch (command) {
     case 'bootstrap': {
       const bootstrap: Bootstrap = {
-        version: '1.0.0-alpha.1',
+        version: '1.0.0-alpha.2',
         settings: db.settings,
         network: db.network,
         providers: db.providers,
@@ -1036,10 +1036,11 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
       db.prices = []
       return null
     }
+    case 'find_release': return null
     case 'check_update':
       return {
-        current: '1.0.0-alpha.1',
-        latest: '1.0.0-alpha.1',
+        current: '1.0.0-alpha.2',
+        latest: '1.0.0-alpha.2',
         has_update: false,
         url: null,
         notes: null,

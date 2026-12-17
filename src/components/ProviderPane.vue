@@ -384,7 +384,7 @@ function statusLabel(status?: string) {
                 class="input mono"
                 type="text"
                 list="yuai-model-options"
-                placeholder="例如 deepseek-chat"
+                placeholder="例如 deepseek-flash"
                 autocomplete="off"
                 spellcheck="false"
               />

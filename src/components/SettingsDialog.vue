@@ -3,7 +3,6 @@ import {
   Check,
   CircleAlert,
   Database,
-  ExternalLink,
   HardDrive,
   Info,
   MessageSquare,
@@ -20,15 +19,13 @@ import {
 } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ProviderPane from '@/components/ProviderPane.vue'
-import { invoke, openExternal } from '@/lib/bridge'
+import { updater as u, checkUpdate, skipUpdate, preference, installUpdate } from '@/stores/updater'
 import { formatBytes, formatNumber } from '@/lib/format'
-import type { ProxyMode, ThemeMode, UpdateInfo } from '@/lib/types'
+import type { ProxyMode, ThemeMode } from '@/lib/types'
 import {
-  askConfirm,
   backupDatabase,
   clearAllData,
   closeSettings,
-  handleError,
   openUsage,
   refreshDataInfo,
   restoreDatabase,
@@ -119,44 +116,6 @@ async function saveNetwork() {
 const removeKeys = ref(true)
 
 // ------------------------------------------------------------------ 关于
-const updateChecking = ref(false)
-const updateInfo = ref<UpdateInfo | null>(null)
-const updateError = ref('')
-
-async function checkUpdate() {
-  updateChecking.value = true
-  updateError.value = ''
-  try {
-    updateInfo.value = await invoke<UpdateInfo>('check_update')
-  } catch (error) {
-    updateInfo.value = null
-    const payload = error as { message?: string; hint?: string }
-    updateError.value = payload?.message || '检查更新失败，请稍后重试。'
-  } finally {
-    updateChecking.value = false
-  }
-}
-
-async function openRelease() {
-  const url = updateInfo.value?.url
-  if (!url) return
-  const choice = await askConfirm({
-    title: '打开发布页面',
-    body: url,
-    detail: '将在系统默认浏览器中打开。YuAI 不会自动下载或安装更新。',
-    buttons: [
-      { label: '打开页面', value: 'open', kind: 'primary' },
-      { label: '取消', value: 'cancel', kind: 'ghost' },
-    ],
-  })
-  if (choice !== 'open') return
-  try {
-    await openExternal(url)
-  } catch (error) {
-    handleError(error, '无法打开浏览器')
-  }
-}
-
 function onKeydown(event: KeyboardEvent) {
   // 确认弹窗或用量弹窗在最上层时，交给它们自己处理 Esc
   if (event.key !== 'Escape' || state.dialog || state.usageOpen) return
@@ -461,43 +420,30 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
                 </div>
               </div>
 
-              <div class="update-card">
-                <div class="update-text">
-                  <strong>手动检查更新</strong>
-                  <p>仅在你点击时访问更新地址；发现新版本会给出发布页链接，不会自动下载或安装。</p>
+              <section class="info-box">
+                <strong>软件更新</strong>
+                <p>从 GitHub 读取版本信息。仅在你确认后下载安装。</p>
+                <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:12px">
+                  <label><input type="checkbox" :checked="u.auto" @change="preference('auto',!u.auto)"> 启动时检查</label>
+                  <label><input type="checkbox" :checked="u.preview" :disabled="u.busy" @change="preference('preview',!u.preview)"> 同时接收测试版</label>
+                  <button class="btn" :disabled="u.busy" @click="checkUpdate()">{{ u.busy ? '处理中…' : '检查更新' }}</button>
                 </div>
-                <button type="button" class="btn" :disabled="updateChecking" @click="checkUpdate">
-                  <span v-if="updateChecking" class="spinner" />
-                  <RefreshCw v-else :size="15" />
-                  {{ updateChecking ? '检查中…' : '检查更新' }}
-                </button>
-              </div>
-
-              <div v-if="updateError" class="update-result error">
-                <CircleAlert :size="16" />
-                <span>{{ updateError }}</span>
-              </div>
-              <div v-else-if="updateInfo" class="update-result" :class="{ fresh: !updateInfo.has_update }">
-                <template v-if="updateInfo.has_update">
-                  <div>
-                    <strong>发现新版本 {{ updateInfo.latest }}</strong>
-                    <p>当前版本 {{ updateInfo.current }}。请前往发布页查看说明并手动下载安装。</p>
-                  </div>
-                  <button v-if="updateInfo.url" type="button" class="btn primary small" @click="openRelease">
-                    打开发布页
-                    <ExternalLink :size="13" />
-                  </button>
-                </template>
-                <template v-else>
-                  <Check :size="16" />
-                  <span>已是最新版本（{{ updateInfo.current }}）</span>
-                </template>
-              </div>
+                <div v-if="u.offer" style="margin-top:14px">
+                  <strong>新版本 {{ u.offer.version }}</strong>
+                  <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ u.offer.notes }}</p>
+                  <p v-if="!u.offer.signed_client">此构建没有更新公钥，请手动安装 GitHub Release 版本。</p>
+                  <p v-if="state.generating">请等待对话结束后再安装。</p>
+                  <button v-if="u.offer.signed_client" class="btn primary" :disabled="u.busy || !!state.generating" @click="installUpdate">下载并安装</button>
+                  <button class="btn" :disabled="u.busy" @click="skipUpdate">跳过此版</button>
+                </div>
+                <p role="status">{{ u.message }}</p>
+                <div v-if="u.error" role="alert" class="update-result error">{{ u.error }}</div>
+              </section>
 
               <div class="info-box">
                 <strong>当前版本范围</strong>
                 <p>
-                  1.0.0-alpha.1 聚焦文字对话：支持 DeepSeek、OpenAI 预设与自定义 OpenAI Chat Completions 兼容接口，多轮上下文、流式与非流式回复、停止与重新生成、本地历史与用量统计。
+                  1.0.0-alpha.2 聚焦文字对话：支持 DeepSeek、OpenAI 预设与自定义 OpenAI Chat Completions 兼容接口，多轮上下文、流式与非流式回复、停止与重新生成、本地历史与用量统计。
                   Claude / Gemini 原生接口、图片与文件、截图提问、划词翻译、WebDAV 与移动端客户端不在本版本范围内。
                 </p>
               </div>
