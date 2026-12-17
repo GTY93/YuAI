@@ -756,7 +756,7 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
   switch (command) {
     case 'bootstrap': {
       const bootstrap: Bootstrap = {
-        version: '1.0.0-alpha.3',
+        version: '1.0.0-alpha.4',
         settings: db.settings,
         network: db.network,
         providers: db.providers,
@@ -766,6 +766,40 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
         signature_status: '未签名（开发构建，安装包未进行代码签名）',
       }
       return bootstrap
+    }
+    case 'scratch_chat': {
+      const prior=db.conversations.find(c=>c.id.startsWith('temp:'))
+      if(prior){
+        delete db.messages[prior.id]
+        db.conversations.splice(db.conversations.indexOf(prior),1)
+      }
+      if(!args.start)return null
+      const c=await mockInvoke('create_conversation',{}) as Conversation
+      const row=conversationOf(c.id)
+      delete db.messages[c.id]
+      row.id='temp:'+c.id
+      row.title='临时对话'
+      db.messages[row.id]=[]
+      return {...row}
+    }
+    case 'fork_chat':
+    case 'remove_turn': {
+      const c=conversationOf(String(args.id))
+      const items=db.messages[c.id]
+      const idx=items.findIndex(m=>m.id===args.mid)
+      if(idx<0)throw Error('消息不存在')
+      if(command==='remove_turn'){
+        items.splice(idx,items[idx].role==='user'&&items[idx+1]?.role==='assistant'?2:1)
+        refreshCounts(c)
+        return structuredClone(items)
+      }
+      const target=items[idx]
+      const draft=args.edit?target.versions.find(v=>v.id===target.active_version_id)?.content??'':''
+      const fork={...c,id:nextId('c'),draft,title:'分支 · '+c.title,pinned:false}
+      db.messages[fork.id]=structuredClone(items.slice(0,idx+(args.edit?0:1))).map(m=>({...m,id:nextId('m'),conversation_id:fork.id}))
+      refreshCounts(fork)
+      db.conversations.unshift(fork)
+      return {...fork}
     }
     case 'create_conversation': {
       const conversation: Conversation = {
@@ -1039,8 +1073,8 @@ export async function mockInvoke(command: string, args: Record<string, unknown>)
     case 'find_release': return null
     case 'check_update':
       return {
-        current: '1.0.0-alpha.3',
-        latest: '1.0.0-alpha.3',
+        current: '1.0.0-alpha.4',
+        latest: '1.0.0-alpha.4',
         has_update: false,
         url: null,
         notes: null,

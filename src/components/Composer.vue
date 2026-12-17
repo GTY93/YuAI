@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { invoke } from '@/lib/bridge'
-import { textAttachment } from '@/lib/chatExtras'
+import { extract } from '@/lib/documents'
 import { toast, askPrompt, handleError } from '@/stores/app'
-import { Send, Square } from '@lucide/vue'
+import { ArrowUp, Square, Globe, Brain, Plus } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatNumber } from '@/lib/format'
 import {
@@ -23,18 +23,36 @@ const textarea = ref<HTMLTextAreaElement | null>(null)
 const composing = ref(false)
 
 const activeProvider = computed(() => providerById(activeModel.value?.provider_id))
-const photo=ref<{name:string;src:string}|null>(null)
+const photos=ref<{name:string;src:string;size:number}[]>([])
+const menu=ref(false)
+const zoom=ref('')
+const fileTypes=ref('')
+function choose(images:boolean){
+ menu.value=false
+ fileTypes.value=images?'image/png,image/jpeg,image/webp':'.docx,.xlsx,.pdf,.txt,.md,.csv,.json,.log,.ts,.js,.py,.rs,.html,.css,.yaml,.yml,.xml,.sql,.toml'
+ void nextTick(()=>picker.value?.click())
+}
 const picker=ref<HTMLInputElement|null>(null)
 const thinking=ref(true)
 const busy=ref(false)
 const official=computed(()=>activeProvider.value?.preset==='deepseek' && /^https:\/\/api\.deepseek\.com(\/|$)/i.test(activeProvider.value.base_url))
 const canThink=computed(()=>official.value && ['deepseek-flash','deepseek-v4-pro'].includes(activeModel.value?.model_id??''))
 const context=computed(()=>JSON.stringify([state.activeId, activeModel.value?.provider_id,activeModel.value?.model_id]))
-watch(context,()=>{photo.value=null})
+watch(context,()=>{photos.value=[];zoom.value="";menu.value=false})
 function append(data:string){
   if(text.value.length+data.length+2>200000) throw Error('消息总长度不能超过 20 万字符')
   text.value+=(text.value?'\n\n':'')+data
   void nextTick(onInput)
+}
+async function loadFiles(list?:FileList|null){
+ const files=Array.from(list??[])
+ if(picker.value)picker.value.value=''
+ if(!files.length||busy.value)return
+ const initial=context.value
+ for(const file of files){
+ if(initial!==context.value)break
+ await loadFile(file)
+ }
 }
 async function loadFile(file?:File){
   if(!file||busy.value)return
@@ -42,6 +60,7 @@ async function loadFile(file?:File){
   busy.value=true
   try{
     if(['image/png','image/jpeg','image/webp'].includes(file.type)){
+      if(photos.value.length>=4||photos.value.reduce((a,b)=>a+b.size,file.size)>8388608)throw Error('最多 4 张图片，共 8 MiB')
       if(file.size>4194304)throw Error('图片请控制在 4 MB 内')
       const src=await new Promise<string>((ok,fail)=>{
         const reader=new FileReader()
@@ -49,18 +68,17 @@ async function loadFile(file?:File){
         reader.onerror=()=>fail(Error('图片读取失败'))
         reader.readAsDataURL(file)
       })
-      if(target===context.value)photo.value={name:file.name,src}
+      if(target===context.value)photos.value.push({name:file.name,src,size:file.size})
     }else{
-      if(file.size>400000)throw Error('文本文件请控制在 400 KB 内')
-      const data=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
-      if(target===context.value)append(textAttachment(file.name,data))
+      const data=await extract(file)
+      if(target===context.value)append(data)
     }
   }catch(e){toast('error',e instanceof Error?e.message:'无法读取文件')}
   finally{busy.value=false}
 }
 function paste(e:ClipboardEvent){
-  const file=e.clipboardData?.files[0]
-  if(file){e.preventDefault();void loadFile(file)}
+  const file=e.clipboardData?.files
+  if(file?.length){e.preventDefault();void loadFiles(file)}
 }
 async function search(){
   const id=activeProvider.value?.id
@@ -77,7 +95,7 @@ async function search(){
 }
 const keyMissing = computed(() => Boolean(activeProvider.value && !activeProvider.value.key_configured))
 const hasModel = computed(() => Boolean(activeModel.value?.provider_id && activeModel.value?.model_id))
-const canSend = computed(() => !busy.value && (!!photo.value || text.value.trim().length > 0) && hasModel.value && !keyMissing.value)
+const canSend = computed(() => !busy.value && (!!photos.value.length || text.value.trim().length > 0) && hasModel.value && !keyMissing.value)
 const charCount = computed(() => text.value.length)
 
 const placeholder = computed(() => {
@@ -92,7 +110,7 @@ const placeholder = computed(() => {
 const sendTitle = computed(() => {
   if (generatingElsewhere.value) return '另一个对话正在生成'
   if (keyMissing.value) return '请先配置 API Key'
-  if (!text.value.trim() && !photo.value) return '请输入消息内容'
+  if (!text.value.trim() && !photos.value.length) return '请输入消息内容'
   return '发送消息（Enter）'
 })
 
@@ -140,14 +158,16 @@ async function submit() {
   }
   if(busy.value)return
   const original=text.value
-  const file=photo.value
-  const value=file?(original.trim()||'请分析图片')+'\n[图片：'+file.name+'，仅本次发送]':original.trim()
+  const files=photos.value
+  const initial=context.value
+  const value=files.length?(original.trim()||'请分析图片')+'\n[图片：'+files.map(x=>x.name).join('、')+'，仅本次发送]':original.trim()
   if (!value) return
   text.value = ''
   await nextTick()
   resize()
-  await sendMessage(value,{image:file?.src,thinking:canThink.value?thinking.value:undefined})
-  if(state.generating && photo.value===file)photo.value=null
+  await sendMessage(value,{images:files.map(f=>f.src),thinking:canThink.value?thinking.value:undefined})
+  if(initial!==context.value)return
+  if(state.generating)photos.value=[]
   if (!state.generating && state.activeId) {
     // 发送失败时把内容还给输入框，避免用户丢失草稿
     text.value = original
@@ -193,17 +213,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="composer-wrap" aria-label="消息输入区">
+  <section @dragover.prevent @drop.prevent="loadFiles($event.dataTransfer?.files)" class="composer-wrap" aria-label="消息输入区">
     <div class="composer" :class="{ focused: false }">
-      <div class="tools">
-        <input ref="picker" type="file" hidden accept=".txt,.md,.csv,.json,.log,.ts,.js,.py,.rs,.html,.css,.yaml,.yml,.xml,.sql,.toml,image/png,image/jpeg,image/webp" @change="loadFile(picker?.files?.[0]); if(picker) picker.value=''">
-        <button class="link-btn" :disabled="busy" @click="picker?.click()">＋ 图片 / 文本</button>
-        <button v-if="official" :disabled="busy" class="link-btn" @click="search">联网搜索</button>
-        <label v-if="canThink"><input v-model="thinking" type="checkbox"> 深度思考</label>
-        <span v-if="busy">处理中…</span>
-        <button v-if="photo" class="link-btn" @click="photo=null"><img :src="photo.src" alt="附件" width="32" height="32"> 移除图片 ×</button>
+      <input ref="picker" multiple hidden type="file" :accept="fileTypes" @change="loadFiles(picker?.files)">
+      <div v-if="photos.length" class="tools">
+        <div v-for="(file,i) in photos" :key="i"><button @click="zoom=file.src" :title="file.name"><img :src="file.src" :alt="file.name" style="width:54px;height:54px"></button><button title="移除图片" @click="photos.splice(i,1)">×</button></div>
+        <small>仅本轮发送 · 请确认模型支持 image_url，重试需重新附图</small>
       </div>
-      <small v-if="photo">仅本轮发送给当前服务商，需支持看图。重新生成时请重新附图。</small>
+      <Teleport to="body"><button class="zoom" v-if="zoom" @click="zoom=''" @keydown.esc="zoom=''" title="关闭预览"><img :src="zoom" alt="预览"></button></Teleport>
       <textarea @paste="paste"
         ref="textarea"
         v-model="text"
@@ -219,23 +236,16 @@ onBeforeUnmount(() => {
         @compositionend="onCompositionEnd"
       />
       <div class="composer-bar">
-        <div class="composer-hints">
-          <template v-if="generatingElsewhere">
-            <span class="hint-warn">另一个对话正在生成，完成或停止后可继续发送</span>
-          </template>
-          <template v-else-if="keyMissing">
-            <span class="hint-warn">「{{ activeProvider?.name }}」尚未配置 API Key</span>
-            <button type="button" class="inline-link" @click="openSettings('providers')">去配置</button>
-          </template>
-          <template v-else>
-            <span><kbd>Enter</kbd> 发送</span>
-            <span class="sep">·</span>
-            <span><kbd>Shift</kbd> + <kbd>Enter</kbd> 换行</span>
-            <template v-if="state.settings.context_rounds > 0">
-              <span class="sep">·</span>
-              <span>仅携带最近 {{ state.settings.context_rounds }} 轮上下文</span>
-            </template>
-          </template>
+        <div class="toolrow" @keydown.esc="menu=false" @focusout="!($event.currentTarget as HTMLElement).contains($event.relatedTarget as Node) && (menu=false)">
+          <button class="mode add" title="添加附件" :disabled="busy" @click="menu=!menu"><Plus :size="19"/></button>
+          <div v-if="menu" class="attach">
+            <button @click="choose(true)">添加图片 · 最多 4 张</button>
+            <button @click="choose(false)">提取文档或文本 · PDF / DOCX / XLSX</button>
+          </div>
+          <button class="mode" v-if="official" :disabled="busy" @click="search"><Globe :size="15"/>联网搜索</button>
+          <button class="mode" v-if="canThink" :aria-pressed="thinking" :class="{on:thinking}" @click="thinking=!thinking"><Brain :size="15"/>深度思考</button>
+          <small v-if="busy">处理中…</small>
+          <button v-if="keyMissing" class="inline-link" @click="openSettings('providers')">配置密钥</button>
         </div>
         <div class="composer-actions">
           <span v-if="charCount > 0" class="char-count" :class="{ warn: charCount > 8000 }">
@@ -260,12 +270,12 @@ onBeforeUnmount(() => {
             aria-label="发送消息"
             @click="submit"
           >
-            <Send :size="17" />
+            <ArrowUp :size="17" />
           </button>
         </div>
       </div>
     </div>
-    <p class="composer-foot">聊天记录保存在本机 SQLite；发送时正文与所选上下文会传给当前服务商。</p>
+    <p class="composer-foot">{{state.scratch?'临时对话不写入聊天历史，消息仍会发给服务商。':'Enter 发送 · Shift + Enter 换行 · 消息和上下文将发给当前服务商'}}</p>
   </section>
 </template>
 

@@ -51,7 +51,7 @@ describe('费用估算', () => {
     const cost = versionCost(v)
     expect(cost.state).toBe('ok')
     expect(cost.costs[0].amount).toBeCloseTo(6, 10)
-    expect(usageLabel(v)).toBe('1,500,000 tokens · ≈ ¥6.00')
+    expect(usageLabel(v)).toBe('1,500,000 tokens · 预估 ¥6.00')
   })
 
   it('金额格式区分极小值与常规值', () => {

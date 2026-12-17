@@ -17,6 +17,7 @@ pub const NETWORK_KEY: &str = "network";
 
 pub struct AppState {
     pub store: Mutex<Store>,
+    scratch: Mutex<Store>,
     pub creds: Arc<dyn CredentialStore>,
     pub data_dir: PathBuf,
     clients: Mutex<HashMap<String, Client>>,
@@ -24,9 +25,15 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(store: Store, creds: Arc<dyn CredentialStore>, data_dir: PathBuf) -> Self {
+    pub fn new(
+        scratch: Store,
+        store: Store,
+        creds: Arc<dyn CredentialStore>,
+        data_dir: PathBuf,
+    ) -> Self {
         Self {
             store: Mutex::new(store),
+            scratch: Mutex::new(scratch),
             creds,
             data_dir,
             clients: Mutex::new(HashMap::new()),
@@ -34,6 +41,15 @@ impl AppState {
         }
     }
 
+    pub fn chat_store(&self, id: &str) -> Result<MutexGuard<'_, Store>, AppError> {
+        if id.starts_with("temp:") {
+            self.scratch
+                .lock()
+                .map_err(|_| AppError::new(ErrorKind::Storage, "临时对话不可用"))
+        } else {
+            self.lock_store()
+        }
+    }
     pub fn lock_store(&self) -> Result<MutexGuard<'_, Store>, AppError> {
         self.store
             .lock()

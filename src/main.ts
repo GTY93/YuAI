@@ -8,3 +8,4 @@ import './styles/markdown.css'
 
 initThemeWatcher()
 createApp(App).mount('#app')
+import './styles/studio.css'

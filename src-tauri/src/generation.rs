@@ -287,7 +287,7 @@ fn emit(app: &AppHandle, event: &ChatEvent) {
 }
 
 fn flush(state: &Arc<AppState>, job: &Job, content: &str, reasoning: &str) {
-    if let Ok(store) = state.lock_store() {
+    if let Ok(store) = state.chat_store(&job.conversation_id) {
         let _ = store.update_version_progress(
             &job.version_id,
             content,
@@ -336,7 +336,7 @@ fn finalize(app: &AppHandle, state: &Arc<AppState>, job: Job, outcome: Outcome) 
     };
 
     let saved = (|| -> Result<(MessageVersion, Conversation), AppError> {
-        let mut store = state.lock_store()?;
+        let mut store = state.chat_store(&job.conversation_id)?;
         let version = store.finalize_version(&job.version_id, &fin)?;
         store.touch_conversation(&job.conversation_id)?;
         let conversation = store.get_conversation(&job.conversation_id)?;

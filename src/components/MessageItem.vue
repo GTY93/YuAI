@@ -3,14 +3,14 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
-  CircleStop,
+  CircleStop, Pencil, GitBranch, Trash2,
   Copy,
   RefreshCw,
   RotateCcw,
   Sparkles,
   TriangleAlert,
 } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import MarkdownBody from '@/components/MarkdownBody.vue'
 import { openExternal } from '@/lib/bridge'
 import { copyText } from '@/lib/clipboard'
@@ -24,7 +24,7 @@ import {
   versionCost,
 } from '@/lib/format'
 import type { Message } from '@/lib/types'
-import { askConfirm, handleError, openSettings, regenerate, state, switchVersion } from '@/stores/app'
+import { branchMessage, removeTurn, askConfirm, handleError, openSettings, regenerate, state, switchVersion } from '@/stores/app'
 
 const props = defineProps<{ message: Message; streaming: boolean; busy: boolean }>()
 
@@ -43,6 +43,13 @@ const reasoning = computed(() => version.value?.reasoning ?? '')
 const cost = computed(() => (version.value ? versionCost(version.value) : { state: 'no_usage' as const, costs: [] }))
 const authIssue = computed(() => ['auth', 'credential'].includes(version.value?.error_kind ?? ''))
 
+const elapsed=ref(0)
+let started=0
+watch(()=>[props.streaming,reasoning.value.length>0,!!content.value,version.value?.id] as const,([live,reason,answered,id],old)=>{
+ if(old?.[3]!==id){elapsed.value=0;started=0}
+ if(live&&reason&&!answered&&!started)started=performance.now()
+ if(started&&(answered||!live)){elapsed.value=Math.ceil((performance.now()-started)/1000);started=0}
+},{immediate:true})
 async function copy() {
   const ok = await copyText(content.value)
   if (!ok) return
@@ -81,13 +88,18 @@ async function onLink(url: string) {
 <template>
   <div v-if="message.role === 'user'" class="msg user">
     <div class="bubble">{{ content }}</div>
+    <div class="actions">
+      <button class="chip" title="复制" @click="copy"><Copy :size="14"/>{{copied?'已复制':''}}</button>
+      <button v-if="!state.scratch" class="chip" :disabled="busy" title="在新分支中编辑，保留原对话" @click="branchMessage(message.id,true)"><Pencil :size="14"/></button>
+      <button class="chip" :disabled="busy" title="删除这一轮" @click="removeTurn(message.id)"><Trash2 :size="14"/></button>
+    </div>
   </div>
 
   <article v-else class="msg assistant" :aria-busy="streaming">
-    <details v-if="reasoning && state.settings.show_reasoning" class="reasoning" :open="streaming && !content">
+    <details v-if="reasoning && state.settings.show_reasoning" class="reasoning">
       <summary>
         <Sparkles :size="14" />
-        推理摘要
+        {{streaming&&!content?"正在思考":"推理摘要"}} {{elapsed?elapsed+" 秒":""}}
         <span class="reasoning-hint">服务商返回</span>
       </summary>
       <div class="reasoning-body">{{ reasoning }}</div>
@@ -135,6 +147,8 @@ async function onLink(url: string) {
 
     <footer v-if="!streaming || content" class="msg-footer">
       <div class="actions">
+        <button v-if="!state.scratch" class="chip" :disabled="busy" title="从这里新建分支" @click="branchMessage(message.id)"><GitBranch :size="14"/></button>
+        <button class="chip" :disabled="busy" title="删除回答" @click="removeTurn(message.id)"><Trash2 :size="14"/></button>
         <button v-if="content" type="button" class="chip" title="复制当前回答" @click="copy">
           <Copy :size="13" />
           {{ copied ? '已复制' : '复制' }}

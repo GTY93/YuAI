@@ -12,7 +12,7 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import ActionMenu, { type MenuItem } from '@/components/ActionMenu.vue'
 import {
-  activeConversation,
+  toggleScratch, activeConversation,
   activeModel,
   deleteConversation,
   editSystemPrompt,
@@ -191,6 +191,7 @@ onBeforeUnmount(() => {
     </button>
 
     <span class="topbar-spacer" />
+    <button class="mode" :disabled="!!state.generating" :class="{on:state.scratch}" @click="toggleScratch" title="临时消息只保留在内存中，仍会发送给服务商">{{state.scratch?'退出临时对话':'临时对话'}}</button>
 
     <button
       v-if="activeConversation"
@@ -204,7 +205,7 @@ onBeforeUnmount(() => {
       <Moon v-else :size="18" />
     </button>
 
-    <ActionMenu v-if="activeConversation" :items="conversationMenu" label="会话菜单" />
+    <ActionMenu v-if="activeConversation && !state.scratch" :items="conversationMenu" label="会话菜单" />
 
     <Teleport to="body">
       <div

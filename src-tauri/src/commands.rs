@@ -88,7 +88,38 @@ pub fn bootstrap(state: State<'_, Arc<AppState>>) -> Result<Bootstrap, AppError>
     })
 }
 
-// -------------------------------------------------------------- conversations
+#[tauri::command]
+pub fn scratch_chat(
+    state: State<'_, Arc<AppState>>,
+    start: bool,
+) -> Result<Option<Conversation>, AppError> {
+    let mut store = state.chat_store("temp:")?;
+    *store = yuai_core::db::Store::open_in_memory()?;
+    if start {
+        Ok(Some(store.create_conversation(None, None, "临时对话")?))
+    } else {
+        Ok(None)
+    }
+}
+#[tauri::command]
+pub fn fork_chat(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    mid: String,
+    edit: bool,
+) -> Result<Conversation, AppError> {
+    state.lock_store()?.fork_chat(&id, &mid, edit)
+}
+#[tauri::command]
+pub fn remove_turn(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    mid: String,
+) -> Result<Vec<Message>, AppError> {
+    let mut store = state.chat_store(&id)?;
+    store.remove_turn(&id, &mid)?;
+    store.get_messages(&id)
+}
 
 #[tauri::command]
 pub fn create_conversation(
@@ -152,7 +183,7 @@ pub fn set_conversation_provider(
     provider_id: Option<String>,
     model_id: Option<String>,
 ) -> Result<Conversation, AppError> {
-    let mut store = state.lock_store()?;
+    let mut store = state.chat_store(&id)?;
     store.set_conversation_provider(&id, provider_id.as_deref(), model_id.as_deref())?;
     store.get_conversation(&id)
 }
@@ -640,10 +671,16 @@ pub fn send_message(
     let request_id = uuid::Uuid::new_v4().to_string();
 
     let prepared = {
-        let mut store = state.lock_store()?;
-        let conversation = store.get_conversation(&input.conversation_id)?;
-        let settings = read_settings(&store)?;
-        let proxy = read_proxy(&store, state.creds.as_ref())?;
+        let config = state.lock_store()?;
+        let conversation = if input.conversation_id.starts_with("temp:") {
+            state
+                .chat_store(&input.conversation_id)?
+                .get_conversation(&input.conversation_id)?
+        } else {
+            config.get_conversation(&input.conversation_id)?
+        };
+        let settings = read_settings(&config)?;
+        let proxy = read_proxy(&config, state.creds.as_ref())?;
 
         let provider_id = input
             .provider_id
@@ -656,7 +693,7 @@ pub fn send_message(
                     "请先到「设置 → 服务商」添加服务商并选择模型。",
                 )
             })?;
-        let provider = store.get_provider(&provider_id)?.ok_or_else(|| {
+        let provider = config.get_provider(&provider_id)?.ok_or_else(|| {
             AppError::config(
                 "当前选择的服务商已被删除。",
                 "请在顶部重新选择模型，或到「设置 → 服务商」重新添加。",
@@ -697,6 +734,29 @@ pub fn send_message(
             })?;
         let endpoint = resolve(&provider.base_url, &provider.preset)?;
 
+        let official = provider.preset == Preset::Deepseek
+            && endpoint.base.host_str() == Some("api.deepseek.com");
+        let price = config.get_price(&provider.id, &model_id)?.or_else(|| {
+            let (i, o) = match (official, model_id.as_str()) {
+                (true, "deepseek-flash") => (2.0, 8.0),
+                (true, "deepseek-v4-pro") => (9.0, 27.0),
+                _ => return None,
+            };
+            Some(ModelPrice {
+                provider_id: provider.id.clone(),
+                model_id: model_id.clone(),
+                input_per_million: i,
+                output_per_million: o,
+                currency: "CNY".into(),
+                updated_at: now_iso(),
+            })
+        });
+        let mut store = if input.conversation_id.starts_with("temp:") {
+            drop(config);
+            state.chat_store(&input.conversation_id)?
+        } else {
+            config
+        };
         // 上下文与用户消息
         let (mut context, user_text, regenerate_message_id): (
             Vec<ChatMessage>,
@@ -775,43 +835,29 @@ pub fn send_message(
         }
 
         let mut caps = provider.caps.clone();
-        let official = provider.preset == Preset::Deepseek
-            && endpoint.base.host_str() == Some("api.deepseek.com");
+
         if official && matches!(model_id.as_str(), "deepseek-flash" | "deepseek-v4-pro") {
             caps.thinking = input.thinking;
             if caps.thinking == Some(true) {
                 caps.temperature = false;
             }
         }
-        if let Some(image) = input.image {
-            if user_text.is_none()
-                || image.len() > 5_600_000
-                || !["png", "jpeg", "webp"]
-                    .iter()
-                    .any(|fmt| image.starts_with(&format!("data:image/{fmt};base64,")))
-            {
-                return Err(AppError::config(
-                    "图片格式或大小不符合要求",
-                    "请选择 4 MB 以内的 PNG、JPEG 或 WebP 图片。",
-                ));
-            }
-            caps.vision_input = Some(image);
-        }
-        let price = store.get_price(&provider.id, &model_id)?.or_else(|| {
-            let (i, o) = match (official, model_id.as_str()) {
-                (true, "deepseek-flash") => (2.0, 8.0),
-                (true, "deepseek-v4-pro") => (9.0, 27.0),
-                _ => return None,
-            };
-            Some(ModelPrice {
-                provider_id: provider.id.clone(),
-                model_id: model_id.clone(),
-                input_per_million: i,
-                output_per_million: o,
-                currency: "CNY".into(),
-                updated_at: now_iso(),
+        if input.images.len() > 4
+            || (!input.images.is_empty() && user_text.is_none())
+            || input.images.iter().map(String::len).sum::<usize>() > 11_200_000
+            || input.images.iter().any(|image| {
+                image.len() > 5_600_000
+                    || !["png", "jpeg", "webp"]
+                        .iter()
+                        .any(|fmt| image.starts_with(&format!("data:image/{fmt};base64,")))
             })
-        });
+        {
+            return Err(AppError::config(
+                "图片格式或大小超限",
+                "最多 4 张，单张 4 MiB，总计 8 MiB",
+            ));
+        }
+        caps.vision_input = input.images;
         let streaming = settings.streaming && provider.caps.stream;
         let new_version = NewVersion {
             content: String::new(),
@@ -910,7 +956,15 @@ fn derive_title(text: &str) -> String {
         .find(|line| !line.is_empty())
         .unwrap_or("");
     let collapsed: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    let title: String = collapsed.chars().take(28).collect();
+    let short = collapsed
+        .trim_start_matches("你好")
+        .trim_start_matches(['，', ',', ' ', '！'])
+        .trim_start_matches("请帮我")
+        .trim_start_matches("请");
+    let title: String = if short.is_empty() { &collapsed } else { short }
+        .chars()
+        .take(16)
+        .collect();
     if title.is_empty() {
         "新对话".to_string()
     } else {
@@ -937,8 +991,9 @@ pub fn set_active_version(
     state: State<'_, Arc<AppState>>,
     message_id: String,
     version_id: String,
+    conversation_id: String,
 ) -> Result<Message, AppError> {
-    let mut store = state.lock_store()?;
+    let mut store = state.chat_store(&conversation_id)?;
     store.set_active_version(&message_id, &version_id)
 }
 
@@ -1131,6 +1186,7 @@ pub fn clear_all_data(
             token.cancel();
         }
     }
+    *state.chat_store("temp:")? = yuai_core::db::Store::open_in_memory()?;
     state.clear_clients();
     Ok(())
 }
@@ -1215,8 +1271,8 @@ mod tests {
 
     #[test]
     fn derives_short_title_from_first_line() {
-        assert_eq!(derive_title("\n  你好   世界  \n第二行"), "你好 世界");
-        assert_eq!(derive_title(&"长".repeat(50)).chars().count(), 28);
+        assert_eq!(derive_title("\n  你好   世界  \n第二行"), "世界");
+        assert_eq!(derive_title(&"长".repeat(50)).chars().count(), 16);
         assert_eq!(derive_title("   "), "新对话");
     }
 }

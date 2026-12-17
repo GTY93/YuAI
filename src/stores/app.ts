@@ -82,6 +82,7 @@ export const state = reactive({
   network: defaultNetwork(),
   providers: [] as Provider[],
   conversations: [] as Conversation[],
+  scratch:null as Conversation|null,
   activeId: null as string | null,
   messagesByConv: {} as Record<string, Message[]>,
   loaded: {} as Record<string, boolean>,
@@ -107,7 +108,7 @@ let draftTimer: number | null = null
 let pendingDraft: { id: string; text: string } | null = null
 let searchTimer: number | null = null
 
-export const activeConversation = computed(() => state.conversations.find((c) => c.id === state.activeId) ?? null)
+export const activeConversation = computed(() => state.scratch ?? state.conversations.find((c) => c.id === state.activeId) ?? null)
 export const activeMessages = computed(() => (state.activeId ? state.messagesByConv[state.activeId] ?? [] : []))
 export const activeModel = computed<ModelRef | null>(() => {
   const conv = activeConversation.value
@@ -231,6 +232,7 @@ export async function bootstrap() {
       const first = data.providers[0]
       state.selection = first ? { provider_id: first.id, model_id: first.model_id } : null
     }
+    state.scratch=null
     state.activeId = null
     state.messagesByConv = {}
     state.loaded = {}
@@ -259,6 +261,10 @@ function sortConversations(list: Conversation[]): Conversation[] {
 }
 
 export function upsertConversation(conversation: Conversation) {
+  if(conversation.id.startsWith('temp:')){
+    if(state.scratch?.id===conversation.id)state.scratch=conversation
+    return
+  }
   const index = state.conversations.findIndex((c) => c.id === conversation.id)
   if (index >= 0) state.conversations.splice(index, 1, conversation)
   else state.conversations.push(conversation)
@@ -278,6 +284,7 @@ function upsertProvider(provider: Provider) {
 // ---------------------------------------------------------------- conversations
 
 export async function selectConversation(id: string) {
+  if(state.scratch && !(await leaveScratch()))return
   if (state.activeId === id) {
     state.sidebarDrawerOpen = false
     return
@@ -324,7 +331,50 @@ export async function createConversation(selection?: ModelRef | null): Promise<C
   }
 }
 
+async function leaveScratch(){
+  const chat=state.scratch
+  if(!chat)return true
+  if(state.generating)return false
+  if(await askConfirm({title:'退出临时对话？',body:'本次消息和草稿将被清除。',buttons:[{label:'退出并清除',value:'yes',kind:'danger'},{label:'取消',value:'no'}]})!=='yes')return false
+  try{
+    await invoke('scratch_chat',{start:false})
+    delete state.messagesByConv[chat.id]
+    delete state.loaded[chat.id]
+    state.activeId=null
+    state.scratch=null
+    return true
+  }catch(e){handleError(e,'退出失败');return false}
+}
+export async function toggleScratch(){
+  if(state.generating)return
+  if(state.scratch)return newConversation()
+  try{
+    await flushDraft()
+    const c=await invoke<Conversation>('scratch_chat',{start:true})
+    state.messagesByConv[c.id]=[]
+    state.loaded[c.id]=true
+    state.scratch=c
+    state.activeId=c.id
+  }catch(e){handleError(e,'无法开启临时对话')}
+}
+export async function branchMessage(mid:string,edit=false){
+  if(state.scratch||state.generating)return
+  try{
+    const c=await invoke<Conversation>('fork_chat',{id:state.activeId,mid,edit})
+    upsertConversation(c)
+    await selectConversation(c.id)
+    window.dispatchEvent(new Event('yuai:focus-composer'))
+  }catch(e){handleError(e,'无法创建分支')}
+}
+export async function removeTurn(mid:string){
+  const id=state.activeId
+  if(!id||state.generating)return
+  if(await askConfirm({title:'删除消息？',body:'删除提问会同时删除紧随的回答及其所有版本。后续消息保留，历史用量统计会变化。',buttons:[{label:'删除',value:'yes',kind:'danger'},{label:'取消',value:'no'}]})!=='yes')return
+  try{state.messagesByConv[id]=await invoke<Message[]>('remove_turn',{id,mid})}
+  catch(e){handleError(e,'删除失败')}
+}
 export async function newConversation() {
+  if(state.scratch && !(await leaveScratch()))return
   const current = activeConversation.value
   if (current && (state.messagesByConv[current.id]?.length ?? 0) === 0) {
     state.sidebarDrawerOpen = false
@@ -383,7 +433,8 @@ export async function deleteConversation(conversation: Conversation) {
     delete state.loaded[conversation.id]
     if (state.searchResults) state.searchResults = state.searchResults.filter((c) => c.id !== conversation.id)
     if (state.activeId === conversation.id) {
-      state.activeId = null
+      state.scratch=null
+    state.activeId = null
       const next = state.conversations[0]
       if (next) await selectConversation(next.id)
     }
@@ -449,6 +500,7 @@ export async function searchConversations(query: string) {
 // ----------------------------------------------------------------------- drafts
 
 export function queueDraft(id: string, text: string) {
+  if(id.startsWith('temp:'))return
   const conversation = state.conversations.find((c) => c.id === id)
   if (conversation) conversation.draft = text
   pendingDraft = { id, text }
@@ -513,6 +565,7 @@ async function ensureProviderForConversation(conversation: Conversation, selecti
     }
     return 'ok'
   }
+  if(state.scratch){toast("info","请退出临时对话后切换服务商");return "cancelled"}
   const targetName = providerById(selection.provider_id)?.name ?? '新的服务商'
   const currentName = providerById(conversation.provider_id)?.name ?? '当前服务商'
   const choice = await askConfirm({
@@ -572,7 +625,7 @@ function applySendOutcome(outcome: SendOutcome) {
   state.loaded[outcome.conversation.id] = true
 }
 
-export async function sendMessage(text?: string, options: { regenerateMessageId?: string; image?:string; thinking?:boolean } = {}) {
+export async function sendMessage(text?: string, options: { regenerateMessageId?: string; images?:string[]; thinking?:boolean } = {}) {
   if (state.generating) {
     toast('info', '正在生成中', '请先等待当前回复完成，或点击停止。')
     return
@@ -591,10 +644,10 @@ export async function sendMessage(text?: string, options: { regenerateMessageId?
   if (!options.regenerateMessageId) {
     const result = await ensureProviderForConversation(conversation, selection)
     if (result === 'cancelled') return
-    conversation = activeConversation.value ?? conversation
+    if(state.activeId!==conversation.id)return
   }
   const input: SendInput = {
-    image: options.image, thinking: options.thinking,
+    images: options.images??[],  thinking: options.thinking,
     conversation_id: conversation.id,
     text: text ?? null,
     provider_id: selection.provider_id,
@@ -665,7 +718,7 @@ function handleChatEvent(event: ChatEvent) {
 
 export async function switchVersion(messageId: string, versionId: string) {
   try {
-    const message = await invoke<Message>('set_active_version', { messageId, versionId })
+    const message = await invoke<Message>('set_active_version', { messageId, versionId, conversationId:state.activeId })
     const list = state.messagesByConv[state.activeId ?? ''] ?? []
     const index = list.findIndex((m) => m.id === messageId)
     if (index >= 0) list.splice(index, 1, message)
@@ -829,6 +882,7 @@ export async function restoreDatabase() {
   if (choice !== 'restore') return
   try {
     const outcome = await invoke<RestoreOutcome>('restore_database', { path })
+    state.scratch=null
     state.activeId = null
     state.messagesByConv = {}
     state.loaded = {}
@@ -857,6 +911,7 @@ export async function clearAllData(removeCredentials: boolean) {
     await invoke('clear_all_data', { removeCredentials })
     for (const key of ['chat.labels','chat.stars','chat.models']) localStorage.removeItem(key)
     window.dispatchEvent(new Event('yuai:reset-extras'))
+    state.scratch=null
     state.activeId = null
     state.messagesByConv = {}
     state.loaded = {}

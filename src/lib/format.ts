@@ -115,7 +115,7 @@ export function usageLabel(version: MessageVersion): string {
   if (cost.state === 'no_usage') return '未提供'
   const tokens = `${formatNumber(version.total_tokens ?? (version.prompt_tokens ?? 0) + (version.completion_tokens ?? 0))} tokens`
   if (cost.state === 'no_price') return `${tokens} · 无法估算（未设置单价）`
-  return `${tokens} · ≈ ${formatCosts(cost.costs)}`
+  return `${tokens} · 预估 ${formatCosts(cost.costs)}`
 }
 
 export function statusLabel(status: MessageVersion['status']): string {

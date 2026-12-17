@@ -1,7 +1,7 @@
 {
   "name": "yuai",
   "private": true,
-  "version": "1.0.0-alpha.3",
+  "version": "1.0.0-alpha.4",
   "description": "YuAI · 宇见智能 — 本地优先的 Windows 桌面 AI 对话客户端",
   "type": "module",
   "scripts": {
@@ -19,9 +19,11 @@
     "@tauri-apps/plugin-dialog": "^2.4.0",
     "@tauri-apps/plugin-opener": "^2.5.0",
     "dompurify": "^3.2.6",
+    "fflate": "^0.8.2",
     "highlight.js": "^11.11.1",
     "katex": "^0.16.22",
     "markdown-it": "^14.1.0",
+    "pdfjs-dist": "^5.4.624",
     "vue": "^3.5.13"
   },
   "devDependencies": {

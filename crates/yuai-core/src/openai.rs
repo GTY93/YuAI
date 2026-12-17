@@ -40,14 +40,20 @@ pub fn build_chat_body(
             json!({"type":if enabled {"enabled"}else{"disabled"}}),
         );
     }
-    if let (Some(image), Some(last)) = (&caps.vision_input, messages.last()) {
+    if let Some(last) = messages.last().filter(|_| !caps.vision_input.is_empty()) {
         if last.role == "user" {
             if let Some(item) = body
                 .get_mut("messages")
                 .and_then(Value::as_array_mut)
                 .and_then(|items| items.last_mut())
             {
-                item["content"] = json!([{"type":"text","text":last.content},{"type":"image_url","image_url":{"url":image}}]);
+                let mut parts = vec![json!({"type":"text","text":last.content})];
+                parts.extend(
+                    caps.vision_input
+                        .iter()
+                        .map(|image| json!({"type":"image_url","image_url":{"url":image}})),
+                );
+                item["content"] = Value::Array(parts);
             }
         }
     }
@@ -476,7 +482,7 @@ mod tests {
     fn multimodal_request() {
         let mut c = caps(Preset::Deepseek);
         c.thinking = Some(false);
-        c.vision_input = Some("data:image/png;base64,AAAA".to_string());
+        c.vision_input = vec!["data:image/png;base64,AAAA".to_string(); 2];
         for stream in [true, false] {
             let b = build_chat_body(
                 "deepseek-flash",
@@ -487,6 +493,7 @@ mod tests {
                 &c,
                 stream,
             );
+            assert_eq!(b["messages"][0]["content"][2]["type"], "image_url");
             assert_eq!(b["thinking"]["type"], "disabled");
             assert_eq!(b["messages"][0]["content"][1]["type"], "image_url");
         }

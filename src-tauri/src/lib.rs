@@ -6,22 +6,47 @@ mod updates;
 use state::AppState;
 use std::sync::Arc;
 use tauri::Manager;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use yuai_core::credentials::system_store;
 use yuai_core::db::Store;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let store = Store::open(data_dir.join("yuai.sqlite3"))?;
-            app.manage(Arc::new(AppState::new(store, system_store(), data_dir)));
+            app.manage(Arc::new(AppState::new(
+                Store::open_in_memory()?,
+                store,
+                system_store(),
+                data_dir,
+            )));
+            if app
+                .global_shortcut()
+                .on_shortcut("Control+Alt+Y", |app, _, event| {
+                    if event.state == ShortcutState::Pressed {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.unminimize();
+                            let _ = window.set_focus();
+                        }
+                    }
+                })
+                .is_err()
+            {
+                eprintln!("YuAI: Ctrl+Alt+Y unavailable");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
+            commands::scratch_chat,
+            commands::fork_chat,
+            commands::remove_turn,
             commands::create_conversation,
             commands::get_conversation,
             commands::rename_conversation,

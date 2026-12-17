@@ -8,7 +8,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import SettingsDialog from '@/components/SettingsDialog.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import UsageDialog from '@/components/UsageDialog.vue'
-import { bootstrap, closeSettings, newConversation, state } from '@/stores/app'
+import { activeMessages, bootstrap, closeSettings, newConversation, state } from '@/stores/app'
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
@@ -63,7 +63,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     </div>
     <div v-if="state.narrow && state.sidebarDrawerOpen" class="scrim" @click="state.sidebarDrawerOpen = false" />
 
-    <main class="main">
+    <main class="main" :class="{welcome:state.providers.length && !activeMessages.length}">
       <AppHeader />
       <div v-if="state.bootError" class="boot-error" role="alert">
         <strong>无法读取本地数据</strong>

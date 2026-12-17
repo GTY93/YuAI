@@ -1,10 +1,10 @@
-> alpha.3 新增功能及使用限制请见 [发布说明](RELEASE.md)。
+> alpha.4 新增功能及使用限制请见 [发布说明](RELEASE.md)。
 
 # YuAI · 宇见智能
 
 YuAI 是宇见智能的 **Windows 桌面 AI 对话客户端**：直连你自己配置的模型服务商（DeepSeek、OpenAI 或任意 OpenAI Chat Completions 兼容接口），聊天记录、草稿与用量全部保存在本机。不需要注册账号，不经过中转服务器，没有遥测与后台上传。
 
-- 版本：`1.0.0-alpha.3`
+- 版本：`1.0.0-alpha.4`
 - 技术栈：Tauri 2 · Vue 3 · TypeScript · Vite · Rust · SQLite
 - 平台：Windows 10 / 11 x64（NSIS 安装包）；开发环境另可在 Linux 上构建与调试
 - 界面语言：简体中文

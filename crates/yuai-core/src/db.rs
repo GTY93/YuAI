@@ -379,7 +379,10 @@ impl Store {
         model_id: Option<&str>,
         title: &str,
     ) -> Result<Conversation, AppError> {
-        let id = uuid::Uuid::new_v4().to_string();
+        let mut id = uuid::Uuid::new_v4().to_string();
+        if self.path == Path::new(":memory:") {
+            id.insert_str(0, "temp:");
+        }
         let now = now_iso();
         self.c()?.execute(
             "INSERT INTO conversations(id, title, pinned, provider_id, model_id, system_prompt, draft, created_at, updated_at)
@@ -389,6 +392,64 @@ impl Store {
         self.get_conversation(&id)
     }
 
+    pub fn remove_turn(&mut self, cid: &str, mid: &str) -> Result<(), AppError> {
+        let m = self.get_message(mid)?;
+        if m.conversation_id != cid {
+            return Err(AppError::new(ErrorKind::Storage, "消息与对话不匹配"));
+        }
+        let tx = self.cm()?.transaction()?;
+        let end = if m.role == "user" {
+            m.position + 1
+        } else {
+            m.position
+        };
+        tx.execute("DELETE FROM messages WHERE conversation_id=?1 AND (id=?2 OR (role='assistant' AND position=?3))",params![cid,mid,end])?;
+        tx.execute(
+            "UPDATE conversations SET updated_at=?1 WHERE id=?2",
+            params![now_iso(), cid],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn fork_chat(
+        &mut self,
+        cid: &str,
+        mid: &str,
+        edit: bool,
+    ) -> Result<Conversation, AppError> {
+        let original = self.get_conversation(cid)?;
+        let target = self.get_message(mid)?;
+        if target.conversation_id != cid || (edit && target.role != "user") {
+            return Err(AppError::new(ErrorKind::Storage, "无法创建分支"));
+        }
+        let history = self.get_messages(cid)?;
+        let dest = uuid::Uuid::new_v4().to_string();
+        let now = now_iso();
+        let draft = if edit {
+            target
+                .active_version()
+                .map(|v| v.content.as_str())
+                .unwrap_or_default()
+        } else {
+            ""
+        };
+        let tx = self.cm()?.transaction()?;
+        tx.execute("INSERT INTO conversations(id,title,provider_id,model_id,system_prompt,draft,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",params![dest,format!("分支 · {}",original.title),original.provider_id,original.model_id,original.system_prompt,draft,now])?;
+        for msg in history {
+            if msg.position > target.position || (edit && msg.position == target.position) {
+                break;
+            }
+            let Some(v) = msg.active_version() else {
+                continue;
+            };
+            let id = uuid::Uuid::new_v4().to_string();
+            let vid = uuid::Uuid::new_v4().to_string();
+            tx.execute("INSERT INTO messages(id,conversation_id,role,position,active_version_id,created_at) VALUES(?1,?2,?3,?4,?5,?6)",params![id,dest,msg.role,msg.position,vid,now])?;
+            tx.execute("INSERT INTO message_versions(id,message_id,seq,content,status,model_id,provider_id,provider_name,created_at) VALUES(?1,?2,1,?3,?4,?5,?6,?7,?8)",params![vid,id,v.content,v.status,v.model_id,v.provider_id,v.provider_name,now])?;
+        }
+        tx.commit()?;
+        self.get_conversation(&dest)
+    }
     pub fn get_conversation(&self, id: &str) -> Result<Conversation, AppError> {
         let sql = format!("{} WHERE c.id = ?1", Self::CONVERSATION_SELECT);
         self.c()?

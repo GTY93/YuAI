@@ -109,7 +109,7 @@ function useStarter(text: string) {
       <!-- 空白对话 -->
       <div v-else-if="showGreeting" class="empty greeting">
         <img class="greet-mark" :src="brandMark" alt="" width="58" height="58" />
-        <h1>想聊点什么？</h1>
+        <h1>{{state.scratch?'临时对话':'今天想聊些什么？'}}</h1>
         <p class="greet-sub">当前模型 · {{ modelLabel(activeModel) }}</p>
         <div class="starters">
           <button v-for="starter in starters" :key="starter.label" type="button" class="starter" @click="useStarter(starter.text)">

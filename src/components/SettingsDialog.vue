@@ -439,7 +439,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
               <div class="info-box">
                 <strong>对话与附件</strong>
                 <p>
-                  支持粘贴截图和添加单张图片（需视觉模型）。图片仅发送一次，文本附件会写入草稿和对话。收藏、分组和模型星标保存在此设备，不随数据库备份。
+                  Ctrl + Alt + Y 唤回窗口。点击加号、粘贴或拖入最多 4 张图片（需视觉模型）。支持提取 PDF、DOCX、XLSX 正文。图片仅发送一次，文本附件会写入草稿和对话。收藏、分组和模型星标保存在此设备，不随数据库备份。
                 </p>
               </div>
 
